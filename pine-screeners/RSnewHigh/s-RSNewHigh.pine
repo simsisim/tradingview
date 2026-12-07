@@ -1,0 +1,50 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// s-RS New High — Pine Screener: RS-line new highs (blue dot), days since, distance from 1Y RS high
+
+//@version=6
+indicator('s-RS New High', 'RS NH', overlay=false, precision=2)
+
+// ====================================================================================
+// WHAT IT DOES
+//   RS line = close / benchmark close × 100 (benchmark default S&P 500 index).
+//   A "new RS high" (🔵) = RS line closes at its highest level of the last N bars (250).
+//   Ranking tool only: it shows WHERE to look on a watchlist, not when to buy.
+//
+// HOW TO USE (Pine Screener)
+//   1. Add this indicator to Favorites.
+//   2. Products > Screeners > Pine, choose your watchlist, timeframe 1D.
+//   3. Pick "s-RS New High", press Scan.
+//   4. Sort "Days Since RS New High" ascending -> today's RS new highs on top.
+//   After ANY edit: remove the script from the screener, re-add it, then Scan.
+// ====================================================================================
+
+// ---- Inputs ----
+benchSym = input.symbol('SP:SPX', 'Benchmark', tooltip='RS line = this symbol / benchmark. SP:SPX matches the reference scanner.')
+lookback = input.int(250, 'RS high lookback (bars)', minval=20, maxval=1000, tooltip='250 daily bars ≈ 1 year.')
+
+// ---- Benchmark ----
+benchClose = request.security(benchSym, timeframe.period, close, gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+
+// ---- RS line ----
+rs = close / benchClose * 100
+
+// Highest RS over the lookback; uses fewer bars when history is short (recent IPOs)
+len      = math.max(1, math.min(lookback, bar_index + 1))
+rsHigh   = ta.highest(rs, len)
+
+isNewHigh   = not na(rs) and rs >= rsHigh
+daysSinceNH = ta.barssince(isNewHigh)
+pctFromHigh = (rs / rsHigh - 1) * 100
+
+// ---- Screener columns (also shown on chart / data window) ----
+plot(rs, 'RS Line', color=color.new(color.blue, 0), linewidth=2)
+plot(daysSinceNH, 'Days Since RS New High', display=display.data_window)
+plot(isNewHigh ? 1 : 0, 'RS New High', display=display.data_window)
+plot(pctFromHigh, 'RS vs 250d High %', display=display.data_window)
+
+// ---- Chart visuals ----
+plot(rsHigh, 'RS High (lookback)', color=color.new(color.gray, 50), style=plot.style_stepline, display=display.pane)
+plotshape(isNewHigh ? rs : na, 'RS New High dot', shape.circle, location.absolute, color.new(#2962FF, 0), size=size.tiny, display=display.pane)
+
+// ---- Alert (also appears as a filter chip in the Pine Screener) ----
+alertcondition(isNewHigh, 'RS New High', '{{ticker}}: RS line at a new high vs benchmark')
