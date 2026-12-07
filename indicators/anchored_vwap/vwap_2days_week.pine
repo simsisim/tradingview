@@ -1,0 +1,104 @@
+//@version=6
+// Three anchored VWAPs, and nothing older:
+//   "Today"    anchored at the first candle of the current session
+//   "Previous" anchored at the first candle of the previous session
+//   "Week"     anchored at the first candle of the current week (Monday, or the next session
+//              if Monday is a holiday)
+// At each new session the older line is dropped, yesterday's "Today" line carries on as
+// "Previous", and a new "Today" line starts. Example: on Monday, Friday's and Monday's first
+// candles. On Tuesday, Monday's and Tuesday's first candles. At each new week the "Week" line
+// is dropped and starts again, so on Monday it sits on "Today" and on Tuesday on "Previous".
+// Use on an intraday chart with regular trading hours.
+//
+// Drawing: each line is ONE polyline (up to 10,000 points) rebuilt on the last bar, so the
+// lines stay complete back to their anchor on any timeframe. The older version
+// (vwap_2days_week_sectorLines.pine) drew one line segment per bar and hit TradingView's
+// 500-line limit on 2m/3m charts, which deleted the oldest part of the lines.
+indicator("VWAP: latest 2 days + week", overlay = true, max_polylines_count = 3)
+
+todayColor    = input.color(#6250d6, "Today color")
+previousColor = input.color(#eb6834, "Previous color")
+weekColor     = input.color(#00a3a3, "Week color")
+lineWidth     = input.int(2, "Line width", minval = 1, maxval = 4)
+
+MAX_POINTS = 10000
+
+var float pvToday = na, var float vToday = na
+var float pvPrev  = na, var float vPrev  = na
+var float pvWeek  = na, var float vWeek  = na
+var int   currentWeek = na
+var array<chart.point> todayPts = array.new<chart.point>()
+var array<chart.point> prevPts  = array.new<chart.point>()
+var array<chart.point> weekPts  = array.new<chart.point>()
+
+if timeframe.isintraday and session.isfirstbar_regular
+    // Today's points carry on as the previous line; the older previous line is dropped
+    prevPts  := todayPts
+    todayPts := array.new<chart.point>()
+    pvPrev := pvToday, vPrev := vToday
+    // A new today line starts at this candle
+    pvToday := 0.0, vToday := 0.0
+    // The first session of a new week restarts the week line
+    if na(currentWeek) or weekofyear != currentWeek
+        weekPts     := array.new<chart.point>()
+        currentWeek := weekofyear
+        pvWeek := 0.0, vWeek := 0.0
+
+price = hlc3
+vol   = nz(volume)
+pvToday += price * vol
+vToday  += vol
+pvPrev  += price * vol
+vPrev   += vol
+pvWeek  += price * vol
+vWeek   += vol
+
+vwapToday = vToday > 0 ? pvToday / vToday : na
+vwapPrev  = vPrev > 0 ? pvPrev / vPrev : na
+vwapWeek  = vWeek > 0 ? pvWeek / vWeek : na
+
+// One point per bar. On realtime ticks the current bar's point is overwritten, not added again.
+addPoint(array<chart.point> pts, float v) =>
+    if not na(v)
+        pt = chart.point.from_index(bar_index, v)
+        if pts.size() > 0 and pts.last().index == bar_index
+            pts.set(pts.size() - 1, pt)
+        else
+            pts.push(pt)
+        if pts.size() > MAX_POINTS
+            pts.shift()
+
+addPoint(todayPts, vwapToday)
+addPoint(prevPts, vwapPrev)
+addPoint(weekPts, vwapWeek)
+
+// Values in the status line / data window (no line drawn by these)
+plot(vwapToday, "VWAP today", color = todayColor, display = display.data_window + display.status_line)
+plot(vwapPrev, "VWAP previous", color = previousColor, display = display.data_window + display.status_line)
+plot(vwapWeek, "VWAP week", color = weekColor, display = display.data_window + display.status_line)
+
+// ───────────────────────────── Draw: rebuild the three polylines on the last bar
+var polyline todayLine = na
+var polyline prevLine  = na
+var polyline weekLine  = na
+
+redraw(polyline old, array<chart.point> pts, color c) =>
+    if not na(old)
+        old.delete()
+    pts.size() > 1 ? polyline.new(pts, curved = false, closed = false, xloc = xloc.bar_index, line_color = c, line_width = lineWidth) : na
+
+if barstate.islast
+    // Week first, so Today/Previous are drawn on top where they overlap
+    weekLine  := redraw(weekLine, weekPts, weekColor)
+    prevLine  := redraw(prevLine, prevPts, previousColor)
+    todayLine := redraw(todayLine, todayPts, todayColor)
+
+// Current values, for checking
+var table box = table.new(position.bottom_right, 2, 3)
+if barstate.islast
+    table.cell(box, 0, 0, "VWAP today", text_color = color.white, bgcolor = color.new(todayColor, 20), text_size = size.small)
+    table.cell(box, 1, 0, str.tostring(vwapToday, format.mintick), text_color = color.white, bgcolor = color.new(todayColor, 20), text_size = size.small)
+    table.cell(box, 0, 1, "VWAP previous", text_color = color.white, bgcolor = color.new(previousColor, 20), text_size = size.small)
+    table.cell(box, 1, 1, str.tostring(vwapPrev, format.mintick), text_color = color.white, bgcolor = color.new(previousColor, 20), text_size = size.small)
+    table.cell(box, 0, 2, "VWAP week", text_color = color.white, bgcolor = color.new(weekColor, 20), text_size = size.small)
+    table.cell(box, 1, 2, str.tostring(vwapWeek, format.mintick), text_color = color.white, bgcolor = color.new(weekColor, 20), text_size = size.small)

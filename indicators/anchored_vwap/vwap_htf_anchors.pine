@@ -1,0 +1,195 @@
+//@version=6
+// Anchored VWAPs for higher-timeframe work — only the LATEST line of each kind is drawn:
+//   YTD             from the first bar of this year
+//   Previous year   from the first bar of last year, running through today        (off by default)
+//   Quarter         from the first bar of this quarter                             (off by default)
+//   Current month   from the first bar of this month            e.g. 01.12.2026 → today
+//   Previous month  from the first bar of last month, running through today   e.g. 01.11.2026 → today
+// Each line: on/off, color, width, style (solid/dashed/dotted).
+//
+// Best on the daily chart; works on intraday (65m, 4h …). On a weekly chart the month lines start
+// at the week in which the month begins, so they are approximate. Not useful on monthly charts.
+// A line appears only once its real start is on the chart (no partial line from where history begins).
+//
+// Drawing: each line is ONE polyline (up to 10,000 points) rebuilt on the last bar, as in
+// vwap_2days_week.pine, so it stays complete back to its anchor.
+indicator("VWAP: HTF anchors", overlay = true, max_polylines_count = 5, max_labels_count = 5)
+
+// ───────────────────────────── Inputs
+GRP = "Lines  (show · color · width · style)"
+showY  = input.bool(true, "YTD", inline = "y", group = GRP)
+colY   = input.color(#2962FF, "", inline = "y", group = GRP)
+wY     = input.int(2, "", minval = 1, maxval = 6, inline = "y", group = GRP)
+stY    = input.string("Solid", "", options = ["Solid", "Dashed", "Dotted"], inline = "y", group = GRP)
+
+showPY = input.bool(false, "Previous year", inline = "py", group = GRP)
+colPY  = input.color(#787B86, "", inline = "py", group = GRP)
+wPY    = input.int(2, "", minval = 1, maxval = 6, inline = "py", group = GRP)
+stPY   = input.string("Dashed", "", options = ["Solid", "Dashed", "Dotted"], inline = "py", group = GRP)
+
+showQ  = input.bool(false, "Quarter", inline = "q", group = GRP)
+colQ   = input.color(#9C27B0, "", inline = "q", group = GRP)
+wQ     = input.int(2, "", minval = 1, maxval = 6, inline = "q", group = GRP)
+stQ    = input.string("Solid", "", options = ["Solid", "Dashed", "Dotted"], inline = "q", group = GRP)
+
+showM  = input.bool(true, "Current month", inline = "m", group = GRP)
+colM   = input.color(#00A3A3, "", inline = "m", group = GRP)
+wM     = input.int(2, "", minval = 1, maxval = 6, inline = "m", group = GRP)
+stM    = input.string("Solid", "", options = ["Solid", "Dashed", "Dotted"], inline = "m", group = GRP)
+
+showPM = input.bool(true, "Previous month", inline = "pm", group = GRP)
+colPM  = input.color(#EB6834, "", inline = "pm", group = GRP)
+wPM    = input.int(2, "", minval = 1, maxval = 6, inline = "pm", group = GRP)
+stPM   = input.string("Solid", "", options = ["Solid", "Dashed", "Dotted"], inline = "pm", group = GRP)
+
+GRP_OPT = "Options"
+src       = input.source(hlc3, "Source", group = GRP_OPT)
+showLbl   = input.bool(true, "Name labels at line end", group = GRP_OPT)
+showTbl   = input.bool(true, "Table", inline = "t", group = GRP_OPT)
+tblPos    = input.string("bottom_right", "", options = ["top_left", "top_right", "bottom_left", "bottom_right"], inline = "t", group = GRP_OPT)
+
+MAX_POINTS = 10000
+
+// ───────────────────────────── Anchors (bar 0 is not an anchor: history may start mid-period)
+newY = bar_index > 0 and timeframe.change("12M")
+newQ = bar_index > 0 and timeframe.change("3M")
+newM = bar_index > 0 and timeframe.change("1M")
+
+var float pvY  = na, var float vY  = na
+var float pvPY = na, var float vPY = na
+var float pvQ  = na, var float vQ  = na
+var float pvM  = na, var float vM  = na
+var float pvPM = na, var float vPM = na
+var array<chart.point> ptsY  = array.new<chart.point>()
+var array<chart.point> ptsPY = array.new<chart.point>()
+var array<chart.point> ptsQ  = array.new<chart.point>()
+var array<chart.point> ptsM  = array.new<chart.point>()
+var array<chart.point> ptsPM = array.new<chart.point>()
+
+if newY
+    // This year's line carries on as "previous year"; a new YTD line starts
+    pvPY := pvY, vPY := vY, ptsPY := ptsY
+    pvY := 0.0, vY := 0.0, ptsY := array.new<chart.point>()
+if newQ
+    pvQ := 0.0, vQ := 0.0, ptsQ := array.new<chart.point>()
+if newM
+    // This month's line carries on as "previous month"; a new month line starts
+    pvPM := pvM, vPM := vM, ptsPM := ptsM
+    pvM := 0.0, vM := 0.0, ptsM := array.new<chart.point>()
+
+// ───────────────────────────── Accumulate (na until the line's first anchor)
+pv  = src * nz(volume)
+vol = nz(volume)
+pvY  += pv, vY  += vol
+pvPY += pv, vPY += vol
+pvQ  += pv, vQ  += vol
+pvM  += pv, vM  += vol
+pvPM += pv, vPM += vol
+
+vw(float p, float v) =>
+    v > 0 ? p / v : na
+
+vwY  = vw(pvY, vY)
+vwPY = vw(pvPY, vPY)
+vwQ  = vw(pvQ, vQ)
+vwM  = vw(pvM, vM)
+vwPM = vw(pvPM, vPM)
+
+// One point per bar. On realtime ticks the current bar's point is overwritten, not added again.
+addPoint(array<chart.point> pts, float v) =>
+    if not na(v)
+        pt = chart.point.from_index(bar_index, v)
+        if pts.size() > 0 and pts.last().index == bar_index
+            pts.set(pts.size() - 1, pt)
+        else
+            pts.push(pt)
+        if pts.size() > MAX_POINTS
+            pts.shift()
+
+addPoint(ptsY, vwY)
+addPoint(ptsPY, vwPY)
+addPoint(ptsQ, vwQ)
+addPoint(ptsM, vwM)
+addPoint(ptsPM, vwPM)
+
+// Values in the status line / data window (no line drawn by these)
+DW = display.data_window + display.status_line
+plot(showY ? vwY : na, "VWAP YTD", color = colY, display = DW)
+plot(showPY ? vwPY : na, "VWAP previous year", color = colPY, display = DW)
+plot(showQ ? vwQ : na, "VWAP quarter", color = colQ, display = DW)
+plot(showM ? vwM : na, "VWAP current month", color = colM, display = DW)
+plot(showPM ? vwPM : na, "VWAP previous month", color = colPM, display = DW)
+
+// ───────────────────────────── Draw on the last bar
+styleOf(string s) =>
+    s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+
+var polyline plY  = na
+var polyline plPY = na
+var polyline plQ  = na
+var polyline plM  = na
+var polyline plPM = na
+var label lbY  = na
+var label lbPY = na
+var label lbQ  = na
+var label lbM  = na
+var label lbPM = na
+
+redraw(polyline old, array<chart.point> pts, bool show, color c, int w, string st) =>
+    if not na(old)
+        old.delete()
+    show and pts.size() > 1 ? polyline.new(pts, curved = false, closed = false, xloc = xloc.bar_index, line_color = c, line_style = styleOf(st), line_width = w) : na
+
+relabel(label old, array<chart.point> pts, bool show, color c, string txt) =>
+    if not na(old)
+        old.delete()
+    show and showLbl and pts.size() > 1 ? label.new(pts.last().index, pts.last().price, txt, xloc = xloc.bar_index, style = label.style_label_left, color = color.new(c, 100), textcolor = c, size = size.small) : na
+
+if barstate.islast
+    // Longest first, so the shorter lines are drawn on top where they overlap
+    plPY := redraw(plPY, ptsPY, showPY, colPY, wPY, stPY)
+    plY  := redraw(plY, ptsY, showY, colY, wY, stY)
+    plQ  := redraw(plQ, ptsQ, showQ, colQ, wQ, stQ)
+    plPM := redraw(plPM, ptsPM, showPM, colPM, wPM, stPM)
+    plM  := redraw(plM, ptsM, showM, colM, wM, stM)
+    lbPY := relabel(lbPY, ptsPY, showPY, colPY, "Prev Y")
+    lbY  := relabel(lbY, ptsY, showY, colY, "YTD")
+    lbQ  := relabel(lbQ, ptsQ, showQ, colQ, "Q")
+    lbPM := relabel(lbPM, ptsPM, showPM, colPM, "Prev M")
+    lbM  := relabel(lbM, ptsM, showM, colM, "M")
+
+// ───────────────────────────── Table: value and price distance
+pos = switch tblPos
+    "top_left"    => position.top_left
+    "top_right"   => position.top_right
+    "bottom_left" => position.bottom_left
+    => position.bottom_right
+
+var table tbl = table.new(pos, 3, 6, bgcolor = color.new(#FFFFFF, 0), frame_color = #B2B5BE, frame_width = 1, border_color = #B2B5BE, border_width = 1)
+
+row(int r, string name, color c, float v) =>
+    table.cell(tbl, 0, r, name, text_color = c, text_size = size.small, text_halign = text.align_left)
+    table.cell(tbl, 1, r, na(v) ? "—" : str.tostring(v, format.mintick), text_color = #2A2E39, text_size = size.small)
+    table.cell(tbl, 2, r, na(v) ? "—" : str.tostring((close - v) / v * 100, "+#.##;-#.##") + " %", text_color = close >= v ? #089981 : #F23645, text_size = size.small)
+
+if barstate.islast and showTbl
+    tbl.clear(0, 0, 2, 5)
+    table.cell(tbl, 0, 0, "VWAP", text_color = #2A2E39, text_size = size.small, bgcolor = #FFF3C4)
+    table.cell(tbl, 1, 0, "Value", text_color = #2A2E39, text_size = size.small, bgcolor = #FFF3C4)
+    table.cell(tbl, 2, 0, "Price vs", text_color = #2A2E39, text_size = size.small, bgcolor = #FFF3C4)
+    r = 1
+    if showY
+        row(r, "YTD", colY, vwY)
+        r += 1
+    if showPY
+        row(r, "Previous year", colPY, vwPY)
+        r += 1
+    if showQ
+        row(r, "Quarter", colQ, vwQ)
+        r += 1
+    if showM
+        row(r, "Current month", colM, vwM)
+        r += 1
+    if showPM
+        row(r, "Previous month", colPM, vwPM)
+        r += 1

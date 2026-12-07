@@ -1,0 +1,78 @@
+//@version=6
+// Three anchored VWAPs, and nothing older:
+//   "Today"    anchored at the first candle of the current session
+//   "Previous" anchored at the first candle of the previous session
+//   "Week"     anchored at the first candle of the current week (Monday, or the next session
+//              if Monday is a holiday)
+// At each new session the older line is deleted, yesterday's "Today" line carries on as
+// "Previous", and a new "Today" line starts. Example: on Monday, Friday's and Monday's first
+// candles. On Tuesday, Monday's and Tuesday's first candles. At each new week the "Week" line
+// is deleted and starts again, so on Monday it sits on "Today" and on Tuesday on "Previous".
+// Use on an intraday chart of 10 minutes or higher, with regular trading hours.
+indicator("VWAP: latest 2 days + week", overlay = true, max_lines_count = 500)
+
+todayColor    = input.color(#6250d6, "Today color")
+previousColor = input.color(#eb6834, "Previous color")
+weekColor     = input.color(#00a3a3, "Week color")
+lineWidth     = input.int(2, "Line width", minval = 1, maxval = 4)
+
+var float pvToday = na, var float vToday = na, var float lastToday = na
+var float pvPrev  = na, var float vPrev  = na, var float lastPrev  = na
+var float pvWeek  = na, var float vWeek  = na, var float lastWeek  = na
+var int   currentWeek = na
+var array<line> todayLines = array.new<line>()
+var array<line> prevLines  = array.new<line>()
+var array<line> weekLines  = array.new<line>()
+
+if timeframe.isintraday and session.isfirstbar_regular
+    // Remove the older line
+    for l in prevLines
+        line.delete(l)
+    array.clear(prevLines)
+    // Today's line carries on as the previous line
+    array.concat(prevLines, todayLines)
+    array.clear(todayLines)
+    pvPrev := pvToday, vPrev := vToday, lastPrev := lastToday
+    // A new today line starts at this candle
+    pvToday := 0.0, vToday := 0.0, lastToday := na
+    // The first session of a new week restarts the week line
+    if na(currentWeek) or weekofyear != currentWeek
+        for l in weekLines
+            line.delete(l)
+        array.clear(weekLines)
+        currentWeek := weekofyear
+        pvWeek := 0.0, vWeek := 0.0, lastWeek := na
+
+price = hlc3
+vol   = nz(volume)
+pvToday += price * vol
+vToday  += vol
+pvPrev  += price * vol
+vPrev   += vol
+pvWeek  += price * vol
+vWeek   += vol
+
+vwapToday = vToday > 0 ? pvToday / vToday : na
+vwapPrev  = vPrev > 0 ? pvPrev / vPrev : na
+vwapWeek  = vWeek > 0 ? pvWeek / vWeek : na
+
+if not na(vwapToday) and not na(lastToday)
+    array.push(todayLines, line.new(bar_index - 1, lastToday, bar_index, vwapToday, color = todayColor, width = lineWidth))
+if not na(vwapPrev) and not na(lastPrev)
+    array.push(prevLines, line.new(bar_index - 1, lastPrev, bar_index, vwapPrev, color = previousColor, width = lineWidth))
+if not na(vwapWeek) and not na(lastWeek)
+    array.push(weekLines, line.new(bar_index - 1, lastWeek, bar_index, vwapWeek, color = weekColor, width = lineWidth))
+
+lastToday := vwapToday
+lastPrev  := vwapPrev
+lastWeek  := vwapWeek
+
+// Current values, for checking
+var table box = table.new(position.bottom_right, 2, 3)
+if barstate.islast
+    table.cell(box, 0, 0, "VWAP today", text_color = color.white, bgcolor = color.new(todayColor, 20), text_size = size.small)
+    table.cell(box, 1, 0, str.tostring(vwapToday, format.mintick), text_color = color.white, bgcolor = color.new(todayColor, 20), text_size = size.small)
+    table.cell(box, 0, 1, "VWAP previous", text_color = color.white, bgcolor = color.new(previousColor, 20), text_size = size.small)
+    table.cell(box, 1, 1, str.tostring(vwapPrev, format.mintick), text_color = color.white, bgcolor = color.new(previousColor, 20), text_size = size.small)
+    table.cell(box, 0, 2, "VWAP week", text_color = color.white, bgcolor = color.new(weekColor, 20), text_size = size.small)
+    table.cell(box, 1, 2, str.tostring(vwapWeek, format.mintick), text_color = color.white, bgcolor = color.new(weekColor, 20), text_size = size.small)
