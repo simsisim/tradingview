@@ -182,7 +182,8 @@ num(float x) =>
     str.tostring(x, "#.##")
 
 tfLabel(float m) =>
-    m < 1 ? str.tostring(m * 60, "#") + " sec" : m < 60 ? str.tostring(m, "#.##") + " min" : m < 1440 ? str.tostring(m / 60, "#.##") + " h" : timeframe.period
+    // Hours only when whole (60 → "1 h"); otherwise minutes, so 65 reads "65 min", not "1.08 h"
+    m < 1 ? str.tostring(m * 60, "#") + " sec" : m < 1440 and m % 60 == 0 ? str.tostring(m / 60, "#") + " h" : m < 1440 ? str.tostring(m, "#.##") + " min" : timeframe.period
 
 formulaFor(float minutes, int period, float measBars) =>
     measured and not na(measBars) ? str.format("{0} bars/day × {1} = {2}", num(measBars), str.tostring(days), str.tostring(period)) : str.format("{0} ÷ {1} × {2} = {3}", num(minutes), num(tfMin), str.tostring(days), str.tostring(period))
