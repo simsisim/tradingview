@@ -13,8 +13,7 @@ LEN_21D = 21
 LEN_50D = 50
 LEN_150D = 150
 LEN_200D = 200
-LEN_10W = 10
-LEN_30W = 30
+LEN_8W = 8
 LEN_65M = 21
 
 // ───────────────────────────── Start line inputs
@@ -25,8 +24,7 @@ sl21D  = input.bool(true, "21D EMA", group=GRP, inline="b")
 sl50D  = input.bool(true, "50D SMA", group=GRP, inline="b")
 sl150D = input.bool(false, "150D SMA", group=GRP, inline="c")
 sl200D = input.bool(false, "200D SMA", group=GRP, inline="c")
-sl10W  = input.bool(false, "10W SMA", group=GRP, inline="d")
-sl30W  = input.bool(false, "30W SMA", group=GRP, inline="d")
+sl8W   = input.bool(false, "8W EMA", group=GRP, inline="d")
 sl65M  = input.bool(false, "65m 21 EMA", group=GRP, inline="e")
 slStyleIn = input.string("Dashed", "Style", options=["Solid", "Dashed", "Dotted"], group=GRP)
 
@@ -38,8 +36,9 @@ plot(request.security(syminfo.tickerid, 'D', ta.sma(close, LEN_50D)), linewidth=
 plot(request.security(syminfo.tickerid, 'D', ta.sma(close, LEN_150D)), linewidth=3, color=color.aqua, title='150D SMA', display=display.none) // hidden by default; enable in Style tab
 plot(request.security(syminfo.tickerid, 'D', ta.sma(close, LEN_200D)), linewidth=3, color = color.orange, title='200D SMA')
 
-plot(request.security(syminfo.tickerid, 'W', ta.sma(close, LEN_10W)), linewidth=3, color=color.green, title='10W SMA', display=display.none) // hidden by default; enable in Style tab
-plot(request.security(syminfo.tickerid, 'W', ta.sma(close, LEN_30W)), linewidth=3, color = color.aqua, title='30W SMA', display=display.none) // hidden by default; enable in Style tab
+// 8-week EMA. Shows on intraday, daily and weekly charts.
+// On intraday charts it repaints: history shows the previous week's value, the current week moves with price.
+plot(request.security(syminfo.tickerid, 'W', ta.ema(close, LEN_8W)), linewidth=2, color=color.fuchsia, title='8W EMA')
 // New 65-minute 21 EMA (added below existing plots)
 plot(request.security(syminfo.tickerid, '65', ta.ema(close, LEN_65M)), linewidth=2, color=color.purple, title='65m 21 EMA', display=display.none) // hidden by default; enable in Style tab
 
@@ -54,8 +53,7 @@ t21D  = startTime('D', LEN_21D)
 t50D  = startTime('D', LEN_50D)
 t150D = startTime('D', LEN_150D)
 t200D = startTime('D', LEN_200D)
-t10W  = startTime('W', LEN_10W)
-t30W  = startTime('W', LEN_30W)
+t8W   = startTime('W', LEN_8W)
 t65M  = startTime('65', LEN_65M)
 
 slStyle = slStyleIn == "Solid" ? line.style_solid : slStyleIn == "Dotted" ? line.style_dotted : line.style_dashed
@@ -72,8 +70,7 @@ var line l21D  = na
 var line l50D  = na
 var line l150D = na
 var line l200D = na
-var line l10W  = na
-var line l30W  = na
+var line l8W   = na
 var line l65M  = na
 
 if barstate.islast
@@ -83,6 +80,5 @@ if barstate.islast
     l50D  := drawStart(l50D, sl50D, t50D, color.green)
     l150D := drawStart(l150D, sl150D, t150D, color.aqua)
     l200D := drawStart(l200D, sl200D, t200D, color.orange)
-    l10W  := drawStart(l10W, sl10W, t10W, color.green)
-    l30W  := drawStart(l30W, sl30W, t30W, color.aqua)
+    l8W   := drawStart(l8W, sl8W, t8W, color.fuchsia)
     l65M  := drawStart(l65M, sl65M, t65M, color.purple)
