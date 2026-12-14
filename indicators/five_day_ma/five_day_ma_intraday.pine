@@ -16,6 +16,7 @@
 //
 // Start line — vertical line on the oldest bar still inside the average, in the MA's color.
 // That bar drops out next, so: new close above its close = MA rises, below = MA falls.
+// On daily and higher charts the RTH start line marks the oldest daily bar of the regular SMA(days).
 indicator("5-Day Moving Average · Intraday (RTH/ETH)", shorttitle = "5DMA", overlay = true)
 
 // ───────────────────────────── Inputs
@@ -36,7 +37,7 @@ ethUp        = input.color(#9C27B0, "Rising", inline = "e", group = GRP_STYLE)
 ethDn        = input.color(#E91E63, "Falling", inline = "e", group = GRP_STYLE)
 colorBySlope = input.bool(true, "Color by slope (otherwise 'Rising' color only)", group = GRP_STYLE)
 lineWidth    = input.int(2, "Line width", minval = 1, maxval = 6, group = GRP_STYLE)
-showRthStart = input.bool(true, "RTH start line", group = GRP_STYLE, tooltip = "Vertical line on the oldest bar in the average. It drops out next. Intraday charts only.")
+showRthStart = input.bool(true, "RTH start line", group = GRP_STYLE, tooltip = "Vertical line on the oldest bar in the average. It drops out next. On daily and higher charts it marks the oldest daily bar of the regular 5-day SMA.")
 showEthStart = input.bool(false, "ETH start line", group = GRP_STYLE, tooltip = "Same for the ETH line. Best on an extended-hours chart: on a regular-hours chart the bar may be pre/post-market, which the chart does not show.")
 startStyleIn = input.string("Dotted", "Start line style", options = ["Solid", "Dashed", "Dotted"], group = GRP_STYLE)
 
@@ -120,7 +121,7 @@ rthTicker = ticker.modify(syminfo.tickerid, session = session.regular)
 ethTicker = ticker.modify(syminfo.tickerid, session = session.extended)
 [rthMa, rthPeriod, rthMeas, rthStart] = request.security(rthTicker, timeframe.period, calc5dma(rthMinEff))
 [ethMa, ethPeriod, ethMeas, ethStart] = request.security(ethTicker, timeframe.period, calc5dma(ethMin))
-dailySma = request.security(syminfo.tickerid, "1D", ta.sma(src, days))
+[dailySma, dailyStart] = request.security(syminfo.tickerid, "1D", [ta.sma(src, days), time[days - 1]])
 
 hasEth  = timeframe.isintraday and not is24h
 rthLine = timeframe.isintraday ? rthMa : dailySma
@@ -151,7 +152,7 @@ drawStart(line old, bool show, int t, color c) =>
 var line rthStartLine = na
 var line ethStartLine = na
 if barstate.islast
-    rthStartLine := drawStart(rthStartLine, showRthStart and timeframe.isintraday, rthStart, colorBySlope and not rthRising ? rthDn : rthUp)
+    rthStartLine := drawStart(rthStartLine, showRthStart, timeframe.isintraday ? rthStart : dailyStart, colorBySlope and not rthRising ? rthDn : rthUp)
     ethStartLine := drawStart(ethStartLine, showEthStart and hasEth, ethStart, colorBySlope and not ethRising ? ethDn : ethUp)
 
 alertcondition(ta.crossover(close, rthLine), "Price crosses above RTH 5DMA", "{{ticker}} crossed above the RTH 5-day MA")
